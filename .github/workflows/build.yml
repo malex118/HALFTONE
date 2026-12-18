@@ -1,0 +1,67 @@
+name: Build Halftone FFGL
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  FFGL_REPO: resolume/ffgl
+  FFGL_REF: 5b6e07840277df9ec35a228b9eb067636316350f
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout plugin repo
+        uses: actions/checkout@v4
+
+      - name: Checkout Resolume FFGL SDK
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.FFGL_REPO }}
+          ref: ${{ env.FFGL_REF }}
+          path: ffgl-sdk
+
+      - name: Copy plugin into SDK tree
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force ffgl-sdk/source/plugins/Halftone | Out-Null
+          Copy-Item plugin/Halftone/Halftone.cpp ffgl-sdk/source/plugins/Halftone/
+          Copy-Item plugin/Halftone/Halftone.h   ffgl-sdk/source/plugins/Halftone/
+          Copy-Item plugin/Halftone/Halftone.vcxproj ffgl-sdk/build/windows/
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Build (Release x64)
+        shell: pwsh
+        run: |
+          msbuild ffgl-sdk/build/windows/Halftone.vcxproj `
+            /p:Configuration=Release `
+            /p:Platform=x64 `
+            /p:PlatformToolset=v143 `
+            /p:WindowsTargetPlatformVersion=10.0 `
+            /m
+
+      - name: Check output
+        shell: pwsh
+        run: Get-ChildItem ffgl-sdk/binaries/x64/Release -Filter *.dll
+
+      - name: Upload DLL artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Halftone-FFGL-x64
+          path: ffgl-sdk/binaries/x64/Release/Halftone.dll
+          if-no-files-found: error
+
+      - name: Attach DLL to GitHub Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ffgl-sdk/binaries/x64/Release/Halftone.dll
